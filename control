@@ -1,0 +1,9 @@
+Package: com.egor.characterwallpaper
+Name: CharacterWallpaper
+Version: 0.0.1
+Architecture: iphoneos-arm64
+Description: Персонаж на экране блокировки. При разблокировке уезжает в позу на домашнем экране.
+Maintainer: Егор
+Author: Егор
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 15.0)
