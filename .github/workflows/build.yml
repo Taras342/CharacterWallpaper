@@ -17,7 +17,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential git curl perl xz-utils fakeroot dpkg-dev libplist-utils ca-certificates
-          curl -fsSL -o /tmp/ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_linux-x86_64"
+          curl -fsSL -o /tmp/ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64"
           sudo install -m 0755 /tmp/ldid /usr/local/bin/ldid
 
       - name: Install Theos
