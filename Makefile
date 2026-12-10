@@ -12,3 +12,6 @@ CharacterWallpaper_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 CharacterWallpaper_FRAMEWORKS = UIKit
 
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+SUBPROJECTS += prefs
+include $(THEOS_MAKE_PATH)/aggregate.mk

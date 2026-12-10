@@ -1,11 +1,10 @@
-// CharacterWallpaper v0.0.1
+// CharacterWallpaper v0.0.2
 // Shows a character image on the lock screen. When you unlock, the character
 // animates (shrink / slide / peek) instead of just disappearing.
 //
-// Put your transparent PNG here on the phone:
+// Settings → CharacterWallpaper: pick a photo and an animation.
+// The chosen image is stored at:
 //   /var/jb/var/mobile/Library/CharacterWallpaper/character.png
-// Optional config (plist with key "style": shrink | slide | peek):
-//   /var/jb/var/mobile/Library/CharacterWallpaper/config.plist
 
 #import <UIKit/UIKit.h>
 
@@ -27,7 +26,9 @@
 
 static CWWindow *cwWindow;
 static UIImageView *cwView;
+static NSInteger cwMode = 0;
 static NSString *const kDir = @"/var/jb/var/mobile/Library/CharacterWallpaper";
+static NSString *const kNotify = @"com.egor.characterwallpaper/Reload";
 
 static UIImage *cwImage(void) {
     NSArray *paths = @[[kDir stringByAppendingPathComponent:@"character.png"],
@@ -40,7 +41,9 @@ static UIImage *cwImage(void) {
 }
 
 static NSString *cwStyle(void) {
-    NSArray *paths = @[[kDir stringByAppendingPathComponent:@"config.plist"],
+    NSArray *paths = @[@"/var/jb/var/mobile/Library/Preferences/com.egor.characterwallpaper.plist",
+                       @"/var/mobile/Library/Preferences/com.egor.characterwallpaper.plist",
+                       [kDir stringByAppendingPathComponent:@"config.plist"],
                        @"/var/mobile/Library/CharacterWallpaper/config.plist"];
     for (NSString *p in paths) {
         NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:p];
@@ -110,6 +113,7 @@ static CGRect cwFrame(NSInteger mode) {
 
 static void cwMove(NSInteger mode, BOOL animated) {
     if (!cwSetup()) return;
+    cwMode = mode;
     cwWindow.hidden = NO;
     void (^change)(void) = ^{ cwView.frame = cwFrame(mode); cwView.alpha = 1; };
     if (!animated) { change(); return; }
@@ -127,6 +131,7 @@ static void cwHide(void) {
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     if (!cwSetup()) return;
+    cwMode = 0;
     cwView.frame = cwFrame(0);   // lock pose
     cwView.alpha = 1;
     cwWindow.hidden = NO;
@@ -147,3 +152,15 @@ static void cwHide(void) {
     }
 }
 %end
+
+static void cwReloadPrefs(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIImage *img = cwImage();
+        if (cwView && img) cwView.image = img;
+        cwMove(cwMode, YES);
+    });
+}
+
+%ctor {
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, cwReloadPrefs, (__bridge CFStringRef)kNotify, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+}
