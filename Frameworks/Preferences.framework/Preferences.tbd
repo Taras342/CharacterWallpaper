@@ -1,0 +1,12 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios ]
+uuids:
+  - target: arm64-ios
+    value: 00000000-0000-0000-0000-000000000000
+install-name: '/System/Library/PrivateFrameworks/Preferences.framework/Preferences'
+current-version: 1
+compatibility-version: 1
+exports:
+  - targets: [ arm64-ios ]
+    objc-classes: [ PSListController, PSSpecifier, PSListItemsController, PSViewController ]

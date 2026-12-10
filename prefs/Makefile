@@ -4,8 +4,8 @@ BUNDLE_NAME = CharacterWallpaperPrefs
 CharacterWallpaperPrefs_FILES = CWRootListController.m
 CharacterWallpaperPrefs_INSTALL_PATH = /Library/PreferenceBundles
 CharacterWallpaperPrefs_FRAMEWORKS = UIKit PhotosUI
-CharacterWallpaperPrefs_PRIVATE_FRAMEWORKS = Preferences
 CharacterWallpaperPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+CharacterWallpaperPrefs_LDFLAGS = -F$(THEOS_PROJECT_DIR)/Frameworks -framework Preferences
 
 include $(THEOS_MAKE_PATH)/bundle.mk
 
