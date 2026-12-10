@@ -7,34 +7,28 @@ on:
 
 jobs:
   build:
-    runs-on: macos-13
+    runs-on: ubuntu-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
     steps:
       - uses: actions/checkout@v4
 
       - name: Install tools
         run: |
-          brew install ldid dpkg make
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential git curl perl xz-utils fakeroot dpkg-dev libplist-utils ca-certificates
+          curl -fsSL -o /tmp/ldid "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_linux-x86_64"
+          sudo install -m 0755 /tmp/ldid /usr/local/bin/ldid
 
       - name: Install Theos
-        uses: actions/checkout@v4
-        with:
-          repository: theos/theos
-          ref: master
-          path: theos
-          submodules: recursive
-
-      - name: Link the Xcode iOS SDK
         run: |
-          mkdir -p theos/sdks
-          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          ver="$(xcrun --sdk iphoneos --show-sdk-version)"
-          ln -sfn "$sdk" "theos/sdks/iPhoneOS${ver}.sdk"
-          ls -la theos/sdks
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          arch="$(uname -m)"
+          curl -fsSL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-${arch}.tar.xz" | tar -xJ -C "$THEOS/toolchain"
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+          "$THEOS/bin/install-sdk" iPhoneOS16.5
 
       - name: Build
-        env:
-          THEOS: ${{ github.workspace }}/theos
         run: make package FINALPACKAGE=1
 
       - name: Upload .deb
