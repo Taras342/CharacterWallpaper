@@ -71,6 +71,7 @@ static BOOL cwPhoneIsLocked(void) {
 }
 
 static void cwAttachScene(void);
+static void cwRaiseWindow(void);
 
 static BOOL cwPrepare(void) {
     NSString *path = cwImagePath();
