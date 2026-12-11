@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, CWPose) {
 
 static CWWindow *cwWindow;
 static UIImageView *cwView;
+static __weak UIView *cwLockView;
 static CWPose cwPose = CWPoseLock;
 static NSTimeInterval cwImageStamp = -1;
 static NSInteger cwSceneTries = 0;
@@ -84,14 +85,15 @@ static BOOL cwPrepare(void) {
     if (!cwWindow) {
         CGRect bounds = UIScreen.mainScreen.bounds;
         cwWindow = [[CWWindow alloc] initWithFrame:bounds];
-        cwWindow.windowLevel = UIWindowLevelStatusBar + 1;
+        // Above the lock screen. Status-bar level sits underneath it, so the picture never showed there.
+        cwWindow.windowLevel = UIWindowLevelAlert + 100;
         cwWindow.backgroundColor = UIColor.clearColor;
         cwWindow.userInteractionEnabled = NO;
         cwWindow.hidden = NO;
         cwView = [[UIImageView alloc] initWithFrame:bounds];
         cwView.contentMode = UIViewContentModeScaleAspectFit;
         cwView.userInteractionEnabled = NO;
-        cwView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        cwView.autoresizingMask = UIViewAutoresizingNone;
         [cwWindow addSubview:cwView];
     }
     if (image) cwView.image = image;
@@ -101,8 +103,7 @@ static BOOL cwPrepare(void) {
 
 // Fits the picture inside a box. A tall photo used to keep 85% of the screen
 // width and run off the top, so it looked huge or seemed missing.
-static CGRect cwFrameForPose(CWPose pose) {
-    CGRect screen = UIScreen.mainScreen.bounds;
+static CGRect cwFrameForPose(CWPose pose, CGRect screen) {
     CGFloat aspect = cwView.image.size.height / MAX(cwView.image.size.width, 1);
     NSString *style = cwStyle();
     CGFloat widthFraction = 0.50;
@@ -146,12 +147,23 @@ static CGRect cwFrameForPose(CWPose pose) {
 
 static void cwApply(CWPose pose, BOOL animated) {
     if (!cwPrepare()) return;
+    UIView *host = cwWindow;
+    if (pose == CWPoseLock && cwLockView) host = cwLockView;
     cwPose = pose;
-    cwWindow.hidden = NO;
-    CGRect frame = cwFrameForPose(pose == CWPoseHidden ? CWPoseHome : pose);
+    if (host == cwWindow) cwWindow.hidden = NO;
+    CGRect target = cwFrameForPose(pose == CWPoseHidden ? CWPoseHome : pose, host.bounds);
     CGFloat alpha = pose == CWPoseHidden ? 0 : 1;
+    if (cwView.superview != host) {
+        CGRect start = target;
+        if (cwView.superview) {
+            CGRect onScreen = [cwView.superview convertRect:cwView.frame toView:nil];
+            start = [host convertRect:onScreen fromView:nil];
+        }
+        [host addSubview:cwView];
+        cwView.frame = start;
+    }
     void (^changes)(void) = ^{
-        cwView.frame = frame;
+        cwView.frame = target;
         cwView.alpha = alpha;
     };
     if (!animated) {
@@ -209,11 +221,15 @@ static void cwPrefsChanged(CFNotificationCenterRef center, void *observer, CFStr
 %hook CSCoverSheetViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
+    cwLockView = self.view;
     cwApply(CWPoseLock, NO);
 }
 - (void)viewWillDisappear:(BOOL)animated {
     %orig;
     cwApply(CWPoseHome, YES);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (cwPhoneIsLocked() && cwLockView.window) cwApply(CWPoseLock, NO);
+    });
 }
 %end
 
