@@ -39,6 +39,7 @@ static __weak UIView *cwLockView;
 static CWPose cwPose = CWPoseLock;
 static NSTimeInterval cwImageStamp = -1;
 static NSInteger cwSceneTries = 0;
+static BOOL cwKeeping = NO;
 static NSString *const kImageDir = @"/var/jb/var/mobile/Library/CharacterWallpaper";
 static NSString *const kNotify = @"com.egor.characterwallpaper/Reload";
 
@@ -85,8 +86,7 @@ static BOOL cwPrepare(void) {
     if (!cwWindow) {
         CGRect bounds = UIScreen.mainScreen.bounds;
         cwWindow = [[CWWindow alloc] initWithFrame:bounds];
-        // Above the lock screen. Status-bar level sits underneath it, so the picture never showed there.
-        cwWindow.windowLevel = UIWindowLevelAlert + 100;
+        cwWindow.windowLevel = UIWindowLevelAlert;
         cwWindow.backgroundColor = UIColor.clearColor;
         cwWindow.userInteractionEnabled = NO;
         cwWindow.hidden = NO;
@@ -150,7 +150,10 @@ static void cwApply(CWPose pose, BOOL animated) {
     UIView *host = cwWindow;
     if (pose == CWPoseLock && cwLockView) host = cwLockView;
     cwPose = pose;
-    if (host == cwWindow) cwWindow.hidden = NO;
+    if (host == cwWindow) {
+        cwRaiseWindow();
+        cwWindow.hidden = NO;
+    }
     CGRect target = cwFrameForPose(pose == CWPoseHidden ? CWPoseHome : pose, host.bounds);
     CGFloat alpha = pose == CWPoseHidden ? 0 : 1;
     if (cwView.superview != host) {
@@ -206,8 +209,41 @@ static void cwAttachScene(void) {
     });
 }
 
+static void cwRaiseWindow(void) {
+    if (!cwWindow) return;
+    CGFloat level = UIWindowLevelAlert;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window != cwWindow && window.windowLevel > level) level = window.windowLevel;
+        }
+    }
+    cwWindow.windowLevel = level + 2;
+}
+
+static void cwKeeper(void) {
+    UIView *host = cwLockView;
+    if (!host.window) {
+        cwKeeping = NO;
+        return;
+    }
+    // The lock screen rebuilds itself about a second after wake and covers
+    // anything that was added once. Put the picture back on top while it is up.
+    if (cwPose != CWPoseLock || cwView.superview != host || cwView.alpha < 0.95) cwApply(CWPoseLock, NO);
+    else [host bringSubviewToFront:cwView];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        cwKeeper();
+    });
+}
+
+static void cwWatchLockScreen(void) {
+    if (cwKeeping) return;
+    cwKeeping = YES;
+    cwKeeper();
+}
+
 static void cwShowForCurrentScreen(BOOL animated) {
-    if (cwPhoneIsLocked()) cwApply(CWPoseLock, animated);
+    if (cwLockView.window || cwPhoneIsLocked()) cwApply(CWPoseLock, animated);
     else cwApply(CWPoseHome, animated);
 }
 
@@ -223,13 +259,12 @@ static void cwPrefsChanged(CFNotificationCenterRef center, void *observer, CFStr
     %orig;
     cwLockView = self.view;
     cwApply(CWPoseLock, NO);
+    cwWatchLockScreen();
 }
-- (void)viewWillDisappear:(BOOL)animated {
+- (void)viewDidDisappear:(BOOL)animated {
     %orig;
-    cwApply(CWPoseHome, YES);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (cwPhoneIsLocked() && cwLockView.window) cwApply(CWPoseLock, NO);
-    });
+    if (self.view.window) return;
+    if (!cwPhoneIsLocked()) cwApply(CWPoseHome, YES);
 }
 %end
 
@@ -243,7 +278,7 @@ static void cwPrefsChanged(CFNotificationCenterRef center, void *observer, CFStr
 - (BOOL)unlockUIFromSource:(int)source withOptions:(id)options {
     BOOL unlocked = %orig;
     dispatch_async(dispatch_get_main_queue(), ^{
-        cwApply(CWPoseHome, YES);
+        if (!cwLockView.window) cwApply(CWPoseHome, YES);
     });
     return unlocked;
 }
@@ -259,7 +294,7 @@ static void cwPrefsChanged(CFNotificationCenterRef center, void *observer, CFStr
 - (void)frontDisplayDidChange:(id)display {
     %orig;
     if (display && [display isKindOfClass:%c(SBApplication)]) cwApply(CWPoseHidden, YES);
-    else if (!cwPhoneIsLocked()) cwApply(CWPoseHome, YES);
+    else if (!cwLockView.window) cwApply(CWPoseHome, YES);
 }
 %end
 
