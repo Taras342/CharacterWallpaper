@@ -1,8 +1,8 @@
 Package: com.egor.characterwallpaper
 Name: CharacterWallpaper
-Version: 0.0.6
+Version: 0.0.7
 Architecture: iphoneos-arm64
-Description: Персонаж на экране блокировки. Размер ограничен, картинка показывается снова, если экран ещё не был готов.
+Description: Персонаж на слое обоев. Клавиатура и открытые приложения его закрывают.
 Maintainer: Егор
 Author: Егор
 Section: Tweaks
