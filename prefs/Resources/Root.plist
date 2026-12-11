@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>title</key>
-	<string>CharacterWallpaper</string>
+	<string>Персонаж</string>
 	<key>items</key>
 	<array>
 		<dict>
@@ -18,9 +18,11 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>Выбрать из фото</string>
+			<string>Выбрать своё фото</string>
 			<key>action</key>
-			<string>pickImage</string>
+			<string>pickImage:</string>
+			<key>alignment</key>
+			<integer>2</integer>
 		</dict>
 		<dict>
 			<key>cell</key>

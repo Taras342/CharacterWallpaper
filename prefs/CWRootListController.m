@@ -3,18 +3,27 @@
 static NSString *const kDir = @"/var/jb/var/mobile/Library/CharacterWallpaper";
 static NSString *const kNotify = @"com.egor.characterwallpaper/Reload";
 
-@implementation CWRootListController {
-    NSMutableArray *_loadedSpecifiers;
-}
+@implementation CWRootListController
 
-- (NSMutableArray *)specifiers {
-    if (!_loadedSpecifiers) {
-        _loadedSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    // PSListController shows only its own specifier list. Loading Root.plist
+    // and storing it there is what makes the photo button and animation row appear.
+    if ([[self specifiers] count] == 0) {
+        NSMutableArray *loaded = [self loadSpecifiersFromPlistName:@"Root" target:self];
+        if (loaded.count) [self setSpecifiers:loaded];
     }
-    return _loadedSpecifiers;
 }
 
 - (void)pickImage {
+    [self openPhotoPicker];
+}
+
+- (void)pickImage:(id)sender {
+    [self openPhotoPicker];
+}
+
+- (void)openPhotoPicker {
     PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
     config.filter = [PHPickerFilter imagesFilter];
     config.selectionLimit = 1;

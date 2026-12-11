@@ -1,8 +1,8 @@
 Package: com.egor.characterwallpaper
 Name: CharacterWallpaper
-Version: 0.0.2
+Version: 0.0.3
 Architecture: iphoneos-arm64
-Description: Персонаж на экране блокировки. Картинку и анимацию выбирают в Настройках.
+Description: Персонаж на экране блокировки. В Настройках пункт «Персонаж»: своё фото и тип анимации.
 Maintainer: Егор
 Author: Егор
 Section: Tweaks
