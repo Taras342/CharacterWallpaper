@@ -1,12 +1,14 @@
-// CharacterWallpaper v0.0.2
-// Shows a character image on the lock screen. When you unlock, the character
-// animates (shrink / slide / peek) instead of just disappearing.
-//
-// Settings → CharacterWallpaper: pick a photo and an animation.
-// The chosen image is stored at:
-//   /var/jb/var/mobile/Library/CharacterWallpaper/character.png
+// CharacterWallpaper
+// A character on the lock screen that eases into a smaller home-screen pose.
+// Picture and pose come from Settings → Персонаж.
 
 #import <UIKit/UIKit.h>
+
+typedef NS_ENUM(NSInteger, CWPose) {
+    CWPoseLock = 0,
+    CWPoseHome = 1,
+    CWPoseHidden = 2,
+};
 
 @interface CSCoverSheetViewController : UIViewController
 @end
@@ -17,45 +19,159 @@
 @interface SBApplication : NSObject
 @end
 
-// Window that never catches touches, so the phone stays usable.
+@interface SBLockScreenManager : NSObject
++ (instancetype)sharedInstance;
+- (BOOL)isUILocked;
+@end
+
 @interface CWWindow : UIWindow
 @end
+
 @implementation CWWindow
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event { return nil; }
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;
+}
 @end
 
 static CWWindow *cwWindow;
 static UIImageView *cwView;
-static NSInteger cwMode = 0;
-static NSString *const kDir = @"/var/jb/var/mobile/Library/CharacterWallpaper";
+static CWPose cwPose = CWPoseLock;
+static NSTimeInterval cwImageStamp = -1;
+static NSInteger cwSceneTries = 0;
+static NSString *const kImageDir = @"/var/jb/var/mobile/Library/CharacterWallpaper";
 static NSString *const kNotify = @"com.egor.characterwallpaper/Reload";
 
-static UIImage *cwImage(void) {
-    NSArray *paths = @[[kDir stringByAppendingPathComponent:@"character.png"],
+static NSString *cwImagePath(void) {
+    NSArray *paths = @[[kImageDir stringByAppendingPathComponent:@"character.png"],
                        @"/var/mobile/Library/CharacterWallpaper/character.png"];
-    for (NSString *p in paths) {
-        UIImage *img = [UIImage imageWithContentsOfFile:p];
-        if (img) return img;
+    NSFileManager *files = [NSFileManager defaultManager];
+    for (NSString *path in paths) {
+        if ([files fileExistsAtPath:path]) return path;
     }
-    return nil;
+    return paths.firstObject;
 }
 
 static NSString *cwStyle(void) {
     NSArray *paths = @[@"/var/jb/var/mobile/Library/Preferences/com.egor.characterwallpaper.plist",
                        @"/var/mobile/Library/Preferences/com.egor.characterwallpaper.plist",
-                       [kDir stringByAppendingPathComponent:@"config.plist"],
+                       [kImageDir stringByAppendingPathComponent:@"config.plist"],
                        @"/var/mobile/Library/CharacterWallpaper/config.plist"];
-    for (NSString *p in paths) {
-        NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:p];
-        NSString *s = d[@"style"];
-        if (s.length) return s;
+    for (NSString *path in paths) {
+        NSString *style = [NSDictionary dictionaryWithContentsOfFile:path][@"style"];
+        if (style.length) return style;
     }
     return @"shrink";
 }
 
-// iOS 13+ does not show a UIWindow until it belongs to a window scene.
+static BOOL cwPhoneIsLocked(void) {
+    SBLockScreenManager *manager = [%c(SBLockScreenManager) sharedInstance];
+    return [manager respondsToSelector:@selector(isUILocked)] && [manager isUILocked];
+}
+
+static void cwAttachScene(void);
+
+static BOOL cwPrepare(void) {
+    NSString *path = cwImagePath();
+    NSDate *modified = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil][NSFileModificationDate];
+    NSTimeInterval stamp = modified.timeIntervalSince1970;
+    UIImage *image = nil;
+    if (!cwView.image || stamp != cwImageStamp) {
+        image = [UIImage imageWithContentsOfFile:path];
+        if (image) cwImageStamp = stamp;
+    }
+    if (!image && !cwView.image) return NO;
+
+    if (!cwWindow) {
+        CGRect bounds = UIScreen.mainScreen.bounds;
+        cwWindow = [[CWWindow alloc] initWithFrame:bounds];
+        cwWindow.windowLevel = UIWindowLevelStatusBar + 1;
+        cwWindow.backgroundColor = UIColor.clearColor;
+        cwWindow.userInteractionEnabled = NO;
+        cwWindow.hidden = NO;
+        cwView = [[UIImageView alloc] initWithFrame:bounds];
+        cwView.contentMode = UIViewContentModeScaleAspectFit;
+        cwView.userInteractionEnabled = NO;
+        cwView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [cwWindow addSubview:cwView];
+    }
+    if (image) cwView.image = image;
+    cwAttachScene();
+    return cwView.image != nil;
+}
+
+// Fits the picture inside a box. A tall photo used to keep 85% of the screen
+// width and run off the top, so it looked huge or seemed missing.
+static CGRect cwFrameForPose(CWPose pose) {
+    CGRect screen = UIScreen.mainScreen.bounds;
+    CGFloat aspect = cwView.image.size.height / MAX(cwView.image.size.width, 1);
+    NSString *style = cwStyle();
+    CGFloat widthFraction = 0.50;
+    CGFloat heightFraction = 0.36;
+    CGFloat bottomGap = screen.size.height * 0.18;
+    NSInteger placement = 0;
+
+    if (pose == CWPoseHome) {
+        if ([style isEqualToString:@"slide"]) {
+            widthFraction = 0.40;
+            heightFraction = 0.32;
+            bottomGap = 20;
+            placement = 1;
+        } else if ([style isEqualToString:@"peek"]) {
+            widthFraction = 0.44;
+            heightFraction = 0.30;
+            placement = 2;
+        } else {
+            widthFraction = 0.24;
+            heightFraction = 0.18;
+            bottomGap = 88;
+            placement = 1;
+        }
+    }
+
+    CGFloat width = screen.size.width * widthFraction;
+    CGFloat height = width * aspect;
+    CGFloat maxHeight = screen.size.height * heightFraction;
+    if (height > maxHeight) {
+        height = maxHeight;
+        width = height / MAX(aspect, 0.01);
+    }
+
+    CGFloat x = (screen.size.width - width) / 2.0;
+    CGFloat y = screen.size.height - bottomGap - height;
+    if (placement == 1 && [style isEqualToString:@"slide"]) x = screen.size.width - width * 0.46;
+    else if (placement == 1) x = screen.size.width - width - 12;
+    else if (placement == 2) y = screen.size.height - height * 0.32;
+    return CGRectIntegral(CGRectMake(x, y, width, height));
+}
+
+static void cwApply(CWPose pose, BOOL animated) {
+    if (!cwPrepare()) return;
+    cwPose = pose;
+    cwWindow.hidden = NO;
+    CGRect frame = cwFrameForPose(pose == CWPoseHidden ? CWPoseHome : pose);
+    CGFloat alpha = pose == CWPoseHidden ? 0 : 1;
+    void (^changes)(void) = ^{
+        cwView.frame = frame;
+        cwView.alpha = alpha;
+    };
+    if (!animated) {
+        changes();
+        return;
+    }
+    [UIView animateWithDuration:0.7
+                          delay:0
+         usingSpringWithDamping:0.82
+          initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:changes
+                     completion:nil];
+}
+
 static void cwAttachScene(void) {
-    if (!cwWindow || cwWindow.windowScene) return;
+    if (!cwWindow || cwWindow.windowScene) {
+        cwSceneTries = 0;
+        return;
+    }
     UIWindowScene *fallback = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
@@ -66,101 +182,71 @@ static void cwAttachScene(void) {
             return;
         }
     }
-    cwWindow.windowScene = fallback;
-}
-
-static BOOL cwSetup(void) {
-    if (cwView) {
+    if (fallback) {
+        cwWindow.windowScene = fallback;
+        return;
+    }
+    if (cwSceneTries >= 8) return;
+    cwSceneTries++;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         cwAttachScene();
-        return YES;
-    }
-    UIImage *img = cwImage();
-    if (!img) return NO;
-    CGRect b = [UIScreen mainScreen].bounds;
-    cwWindow = [[CWWindow alloc] initWithFrame:b];
-    cwWindow.windowLevel = UIWindowLevelAlert + 50;
-    cwWindow.backgroundColor = UIColor.clearColor;
-    cwWindow.userInteractionEnabled = NO;
-    cwView = [[UIImageView alloc] initWithImage:img];
-    cwView.contentMode = UIViewContentModeScaleAspectFit;
-    cwView.userInteractionEnabled = NO;
-    [cwWindow addSubview:cwView];
-    cwAttachScene();
-    cwWindow.hidden = NO;
-    return YES;
+        if (cwView.image) cwApply(cwPose, NO);
+    });
 }
 
-// Frame for the character. mode: 0 = lock pose, 1 = home pose
-static CGRect cwFrame(NSInteger mode) {
-    CGRect b = [UIScreen mainScreen].bounds;
-    CGFloat aspect = cwView.image.size.height / MAX(cwView.image.size.width, 1);
-    CGFloat w = b.size.width * 0.85;
-    NSString *style = cwStyle();
-    CGFloat x, y;
-    if (mode == 1) {
-        if ([style isEqualToString:@"slide"]) {
-            w = b.size.width * 0.55; x = b.size.width - w * 0.7; y = b.size.height - w * aspect;
-        } else if ([style isEqualToString:@"peek"]) {
-            w = b.size.width * 0.7; x = (b.size.width - w) / 2; y = b.size.height - w * aspect * 0.35;
-        } else {
-            w = b.size.width * 0.32; x = b.size.width - w - 10; y = b.size.height - w * aspect - 90;
-        }
-    } else {
-        x = (b.size.width - w) / 2; y = b.size.height - w * aspect;
-    }
-    return CGRectMake(x, y, w, w * aspect);
+static void cwShowForCurrentScreen(BOOL animated) {
+    if (cwPhoneIsLocked()) cwApply(CWPoseLock, animated);
+    else cwApply(CWPoseHome, animated);
 }
 
-static void cwMove(NSInteger mode, BOOL animated) {
-    if (!cwSetup()) return;
-    cwMode = mode;
-    cwWindow.hidden = NO;
-    void (^change)(void) = ^{ cwView.frame = cwFrame(mode); cwView.alpha = 1; };
-    if (!animated) { change(); return; }
-    [UIView animateWithDuration:0.75 delay:0 usingSpringWithDamping:0.78 initialSpringVelocity:0.6
-                        options:UIViewAnimationOptionBeginFromCurrentState
-                     animations:change completion:nil];
-}
-
-static void cwHide(void) {
-    if (!cwView) return;
-    [UIView animateWithDuration:0.25 animations:^{ cwView.alpha = 0; }];
+static void cwPrefsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        cwImageStamp = -1;
+        cwShowForCurrentScreen(YES);
+    });
 }
 
 %hook CSCoverSheetViewController
-- (void)viewWillAppear:(BOOL)animated {
+- (void)viewDidAppear:(BOOL)animated {
     %orig;
-    if (!cwSetup()) return;
-    cwMode = 0;
-    cwView.frame = cwFrame(0);   // lock pose
-    cwView.alpha = 1;
-    cwWindow.hidden = NO;
+    cwApply(CWPoseLock, NO);
 }
 - (void)viewWillDisappear:(BOOL)animated {
     %orig;
-    cwMove(1, YES);              // unlock: animate to home pose
+    cwApply(CWPoseHome, YES);
+}
+%end
+
+%hook SBLockScreenManager
+- (void)lockUIFromSource:(int)source withOptions:(id)options {
+    %orig;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        cwApply(CWPoseLock, NO);
+    });
+}
+- (BOOL)unlockUIFromSource:(int)source withOptions:(id)options {
+    BOOL unlocked = %orig;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        cwApply(CWPoseHome, YES);
+    });
+    return unlocked;
 }
 %end
 
 %hook SpringBoard
+- (void)applicationDidFinishLaunching:(id)application {
+    %orig;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        cwShowForCurrentScreen(NO);
+    });
+}
 - (void)frontDisplayDidChange:(id)display {
     %orig;
-    if (display && [display isKindOfClass:%c(SBApplication)]) {
-        cwHide();                // an app is open
-    } else if (cwView) {
-        cwMove(1, YES);          // back on the home screen
-    }
+    if (display && [display isKindOfClass:%c(SBApplication)]) cwApply(CWPoseHidden, YES);
+    else if (!cwPhoneIsLocked()) cwApply(CWPoseHome, YES);
 }
 %end
 
-static void cwReloadPrefs(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIImage *img = cwImage();
-        if (cwView && img) cwView.image = img;
-        cwMove(cwMode, YES);
-    });
-}
-
 %ctor {
-    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, cwReloadPrefs, (__bridge CFStringRef)kNotify, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, cwPrefsChanged, (__bridge CFStringRef)kNotify, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 }
