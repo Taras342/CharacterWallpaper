@@ -242,11 +242,11 @@ static void cwPrefsChanged(CFNotificationCenterRef center, void *observer, CFStr
 %hook SBFWallpaperView
 - (void)didMoveToWindow {
     %orig;
-    cwPlace(self, NO);
+    cwPlace((UIView *)self, NO);
 }
 - (void)layoutSubviews {
     %orig;
-    cwPlace(self, NO);
+    cwPlace((UIView *)self, NO);
 }
 %end
 
